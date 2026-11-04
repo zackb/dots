@@ -1,6 +1,6 @@
 #!/bin/bash
 # Overview of a project's health: GitHub stats, traffic, release artifact
-# downloads, and AUR package stats.
+# downloads, AUR package stats, and COPR builds/downloads.
 
 set -uo pipefail
 
@@ -13,6 +13,7 @@ Usage: ${0##*/} [--json] [owner/repo | repo]
 
 Defaults to $DEFAULT_REPO. A bare name is prefixed with "zackb/".
 AUR packages are looked up as <name>-bin, <name>-git and <name>.
+COPR project is looked up as <owner>/<name>.
 
   --json   print the aggregated report as JSON instead of text
 EOF
@@ -46,6 +47,7 @@ done
 REPO="${REPO:-$DEFAULT_REPO}"
 [[ "$REPO" == */* ]] || REPO="zackb/$REPO"
 NAME="${REPO#*/}"
+OWNER="${REPO%/*}"
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
@@ -81,6 +83,31 @@ jq -e 'has("results")' "$TMP/aur.json" >/dev/null 2>&1 || {
     echo '{"results": []}' >"$TMP/aur.json"
 }
 
+COPR_URL="https://copr.fedorainfracloud.org/coprs/$OWNER/$NAME/"
+COPR_ERR=""
+COPR_STATUS=$(curl -s --retry 3 --retry-delay 1 --retry-all-errors --max-time 20 -o "$TMP/copr.json" -w '%{http_code}' \
+    "https://copr.fedorainfracloud.org/api_3/package/list?ownername=$OWNER&projectname=$NAME&with_latest_build=1")
+echo '[]' >"$TMP/copr_releases.json"
+if [[ "$COPR_STATUS" == 404 ]]; then
+    echo null >"$TMP/copr.json"
+elif ! jq -e 'has("items")' "$TMP/copr.json" >/dev/null 2>&1; then
+    COPR_ERR="lookup failed (HTTP ${COPR_STATUS:-000})"
+    echo null >"$TMP/copr.json"
+else
+    # ponytail: download counts exist only in the project page HTML; this scrape
+    # breaks if COPR changes its markup. Switch to the API if it ever exposes them.
+    curl -s --retry 3 --retry-delay 1 --retry-all-errors --max-time 20 "$COPR_URL" | tr -s '\n ' ' ' |
+        grep -oP 'chroot_logodir.*?</tr>' |
+        while read -r row; do
+            name=$(grep -oP '/> \K[^<]+?(?= </td>)' <<<"$row" | head -1)
+            pkgs=$(grep -oP '\(\K\d+(?=\)\*)' <<<"$row" | jq -s 'add // 0')
+            repo=$(grep -oP '\(\K\d+(?= downloads\))' <<<"$row")
+            printf '%s\t%s\t%s\n' "$name" "${pkgs:-0}" "${repo:-0}"
+        done |
+        jq -R 'split("\t") | {name: .[0], packages: (.[1] | tonumber), repo: (.[2] | tonumber)}' |
+        jq -s . >"$TMP/copr_releases.json"
+fi
+
 REPORT=$(jq -n \
     --arg repo "$REPO" \
     --slurpfile r "$TMP/repo.json" \
@@ -91,6 +118,10 @@ REPORT=$(jq -n \
     --slurpfile paths "$TMP/paths.json" \
     --slurpfile aur "$TMP/aur.json" \
     --arg aur_error "$AUR_ERR" \
+    --slurpfile copr "$TMP/copr.json" \
+    --slurpfile copr_rel "$TMP/copr_releases.json" \
+    --arg copr_url "$COPR_URL" \
+    --arg copr_error "$COPR_ERR" \
     --argjson pulls "$PULLS" \
     --argjson contributors "$CONTRIBUTORS" '
     def kind:
@@ -156,7 +187,20 @@ REPORT=$(jq -n \
         name: .Name, version: .Version, votes: .NumVotes, popularity: .Popularity,
         out_of_date: .OutOfDate, maintainer: .Maintainer,
         first_submitted: .FirstSubmitted, last_modified: .LastModified
-      }))
+      })),
+      copr_error: (if $copr_error == "" then null else $copr_error end),
+      copr: (if $copr[0] == null then null else {
+        url: $copr_url,
+        packages: ($copr[0].items | map({
+          name, version: .builds.latest.source_package.version,
+          state: .builds.latest.state, ended_on: .builds.latest.ended_on
+        })),
+        releases: $copr_rel[0],
+        downloads: {
+          packages: ($copr_rel[0] | map(.packages) | add // 0),
+          repo: ($copr_rel[0] | map(.repo) | add // 0)
+        }
+      } end)
     }')
 
 if [[ "$JSON_ONLY" == true ]]; then
@@ -225,4 +269,21 @@ else
             printf '  %-18s %-12s %-10s %-10s %s %s\n' "$n" "$v" "$votes" "$pop" \
                 "updated $(date -d "@${updated#updated }" +%F)" "$flag"
         done
+fi
+
+printf '\n%sCOPR%s' "$C" "$R"
+if [[ -n "$COPR_ERR" ]]; then
+    printf '\n  %s%s%s\n' "$DIM" "$COPR_ERR" "$R"
+elif [[ "$(q .copr)" == "null" ]]; then
+    printf '\n  %sno %s/%s project found%s\n' "$DIM" "$OWNER" "$NAME" "$R"
+else
+    printf '  %s(%s)%s\n' "$DIM" "$(q .copr.url)" "$R"
+    q '.copr.packages[] | "\(.name)\t\(.version // "-")\t\(.state // "no builds")\t\(.ended_on // "")"' |
+        while IFS=$'\t' read -r n v st e; do
+            printf '  %-18s %-24s %-10s %s\n' "$n" "$v" "$st" "${e:+built $(ago "@$e")}"
+        done
+    printf '  %-18s %10s %8s\n' "release" "packages" "repo"
+    q '.copr.releases[] | "\(.name)\t\(.packages)\t\(.repo)"' |
+        while IFS=$'\t' read -r n p r; do printf '  %-18s %10s %8s\n' "$n" "$p" "$r"; done
+    printf '  %s%-18s %10s %8s%s\n' "$B" "total" "$(q .copr.downloads.packages)" "$(q .copr.downloads.repo)" "$R"
 fi
