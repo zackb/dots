@@ -15,13 +15,26 @@ require("mason-tool-installer").setup {
         "typescript-language-server",
         "vim-language-server",
         "yaml-language-server",
-
         "stylua",
-
         "codelldb",
         "delve",
+        "tree-sitter-cli",
     },
 }
+
+-- needed by snacks explorer and grep, but not packaged by mason
+vim.schedule(function()
+    local missing = {}
+    if vim.fn.executable "fd" == 0 and vim.fn.executable "fdfind" == 0 then
+        table.insert(missing, "fd")
+    end
+    if vim.fn.executable "rg" == 0 then
+        table.insert(missing, "rg")
+    end
+    if #missing > 0 then
+        vim.notify("Missing: " .. table.concat(missing, ", "), vim.log.levels.WARN)
+    end
+end)
 
 vim.lsp.config("lua_ls", {
     settings = {
