@@ -1,15 +1,12 @@
 vim.opt.tabstop = 4
-vim.opt.softtabstop = 4
+vim.opt.softtabstop = -1
 vim.opt.expandtab = true
 vim.opt.shiftwidth = 4
 
 vim.opt.foldmethod = "marker"
 
-vim.opt.incsearch = true
-
 vim.opt.swapfile = false
 vim.opt.number = true
-vim.opt.autoindent = true
 vim.opt.smartindent = true
 
 vim.g.mapleader = " "
@@ -41,6 +38,7 @@ vim.api.nvim_create_autocmd("FileType", {
     callback = function()
         vim.opt_local.shiftwidth = 2
         vim.opt_local.tabstop = 2
+        vim.opt_local.softtabstop = -1
     end,
 })
 

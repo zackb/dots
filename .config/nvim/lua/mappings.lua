@@ -2,16 +2,6 @@ vim.keymap.set("n", "<leader>r", function()
     vim.cmd "!cmake --build --preset debug && ./build/debug/meconium/meconium"
 end, { desc = "Build and run C++ app" })
 
-vim.keymap.set("n", "<leader>fr", function()
-    vim.cmd ":Telescope oldfiles"
-end, { desc = "Browse old files" })
-
-vim.keymap.set("n", "<leader>e", function()
-    vim.cmd ":Neotree reveal"
-end, { desc = "Reveal current file" })
-
-vim.keymap.set("n", "<leader>q", "<cmd>Telescope diagnostics bufnr=0<cr>", { desc = "Show diagnostics for buffer" })
-
 -- yank to system clipboard (deletes deliberately stay on internal registers)
 vim.keymap.set("n", "y", '"+y')
 vim.keymap.set("v", "y", '"+y')
@@ -20,6 +10,9 @@ vim.keymap.set("x", "Y", '"+Y')
 --
 -- clear highlights on search when pressing <Esc> in normal mode
 vim.keymap.set("n", "<Esc>", "<cmd>nohlsearch<CR>")
+
+-- keep the builtin <C-l> reachable before overriding it below
+vim.keymap.set("n", "<leader>l", vim.fn.maparg("<C-l>", "n"), { desc = "Redraw, clear search and multicursors" })
 
 vim.keymap.set("n", "<C-h>", "<C-w><C-h>", { desc = "Move focus to the left window" })
 vim.keymap.set("n", "<C-l>", "<C-w><C-l>", { desc = "Move focus to the right window" })
