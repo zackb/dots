@@ -10,3 +10,6 @@ background-blur = true
 keybind = super+shift+]=next_tab
 keybind = super+shift+[=previous_tab
 macos-titlebar-style=transparent
+
+# bug workaround: https://github.com/ghostty-org/ghostty/discussions/15586
+clipboard-write = deny

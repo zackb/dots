@@ -7,7 +7,14 @@ vim.keymap.set("n", "y", '"+y')
 vim.keymap.set("v", "y", '"+y')
 vim.keymap.set("n", "Y", '"+y$')
 vim.keymap.set("x", "Y", '"+Y')
---
+
+-- paste from system clipboard unless a register is given
+for _, key in ipairs { "p", "P" } do
+    vim.keymap.set({ "n", "x" }, key, function()
+        return vim.v.register == '"' and '"+' .. key or key
+    end, { expr = true })
+end
+
 -- clear highlights on search when pressing <Esc> in normal mode
 vim.keymap.set("n", "<Esc>", "<cmd>nohlsearch<CR>")
 
